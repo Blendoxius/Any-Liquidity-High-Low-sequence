@@ -1,0 +1,132 @@
+//@version=6
+indicator("Swing Highs & Lows + Volumen", overlay=true)
+
+// === INPUTS ===
+lookback = input.int(2, minval=1, maxval=5000, title="Swing Lookback (links & rechts)")
+maxSwingsHigh = input.int(1000, title="Max. sichtbare Swing Highs", minval=10, maxval=50000, step=100)
+maxSwingsLow  = input.int(1000, title="Max. sichtbare Swing Lows",  minval=10, maxval=50000, step=100)
+
+// Farben
+highColor        = input.color(color.red, title="Farbe Swing High (aktiv)")
+lowColor         = input.color(color.green, title="Farbe Swing Low (aktiv)")
+highFrozenColor  = input.color(color.gray, title="Farbe Swing High (nach Bruch)")
+lowFrozenColor   = input.color(color.gray, title="Farbe Swing Low (nach Bruch)")
+highTouchedColor = input.color(color.orange, title="Farbe Swing High (nur Wick berührt)")
+lowTouchedColor  = input.color(color.lime,   title="Farbe Swing Low (nur Wick berührt)")
+
+highWidth  = input.int(1, minval=1, maxval=5, title="Liniendicke High")
+lowWidth   = input.int(1, minval=1, maxval=5, title="Liniendicke Low")
+
+highStyleStr = input.string("solid", title="Linienstil High", options=["solid", "dashed", "dotted"])
+lowStyleStr  = input.string("solid", title="Linienstil Low",  options=["solid", "dashed", "dotted"])
+
+highStyle = highStyleStr == "solid" ? line.style_solid : highStyleStr == "dashed" ? line.style_dashed : line.style_dotted
+lowStyle  = lowStyleStr == "solid" ? line.style_solid : lowStyleStr == "dashed" ? line.style_dashed : line.style_dotted
+
+// === ARRAYS ===
+var line[] swingHighLines   = array.new_line()
+var float[] swingHighVals   = array.new_float()
+var int[] swingHighBars     = array.new_int()
+var bool[] swingHighActive  = array.new_bool()
+var bool[] swingHighBroken  = array.new_bool()
+var bool[] swingHighTouched = array.new_bool()
+
+var line[] swingLowLines    = array.new_line()
+var float[] swingLowVals    = array.new_float()
+var int[] swingLowBars      = array.new_int()
+var bool[] swingLowActive   = array.new_bool()
+var bool[] swingLowBroken   = array.new_bool()
+var bool[] swingLowTouched  = array.new_bool()
+
+showFullHistory = input.bool(false, title="Alle Swings anzeigen (langsam)")
+
+
+
+// === SICHERHEIT BEI FRÜHEN BARS ===
+enoughBars = bar_index >= lookback * 2
+
+// === SWING-LOGIK ===
+isSwingHigh = enoughBars and ta.highest(high, lookback * 2 + 1) == high[lookback]
+isSwingLow  = enoughBars and ta.lowest(low, lookback * 2 + 1) == low[lookback]
+
+// === SWING HIGH HINZUFÜGEN ===
+if isSwingHigh
+    val = high[lookback]
+    bar = bar_index[lookback]
+    l = line.new(x1=bar, y1=val, x2=bar, y2=val, color=highColor, width=highWidth, style=highStyle)
+    array.push(swingHighLines, l)
+    array.push(swingHighVals, val)
+    array.push(swingHighBars, bar)
+    array.push(swingHighActive, true)
+    array.push(swingHighBroken, false)
+    array.push(swingHighTouched, false)
+    if array.size(swingHighLines) > maxSwingsHigh
+        line.delete(array.shift(swingHighLines))
+        array.shift(swingHighVals)
+        array.shift(swingHighBars)
+        array.shift(swingHighActive)
+        array.shift(swingHighBroken)
+        array.shift(swingHighTouched)
+
+// === SWING LOW HINZUFÜGEN ===
+if isSwingLow
+    val = low[lookback]
+    bar = bar_index[lookback]
+    l = line.new(x1=bar, y1=val, x2=bar, y2=val, color=lowColor, width=lowWidth, style=lowStyle)
+    array.push(swingLowLines, l)
+    array.push(swingLowVals, val)
+    array.push(swingLowBars, bar)
+    array.push(swingLowActive, true)
+    array.push(swingLowBroken, false)
+    array.push(swingLowTouched, false)
+    if array.size(swingLowLines) > maxSwingsLow
+        line.delete(array.shift(swingLowLines))
+        array.shift(swingLowVals)
+        array.shift(swingLowBars)
+        array.shift(swingLowActive)
+        array.shift(swingLowBroken)
+        array.shift(swingLowTouched)
+
+// === SWING HIGH VERARBEITEN ===
+if array.size(swingHighLines) > 0
+    for i = 0 to array.size(swingHighLines) - 1
+        x1 = array.get(swingHighBars, i)
+        y = array.get(swingHighVals, i)
+        active = array.get(swingHighActive, i)
+        touched = array.get(swingHighTouched, i)
+        if showFullHistory or bar_index - x1 < 5000
+            l = array.get(swingHighLines, i)
+            if active
+                if close > y
+                    array.set(swingHighActive, i, false)
+                    array.set(swingHighBroken, i, true)
+                    line.set_color(l, highFrozenColor)
+                    line.set_xy2(l, bar_index, y)
+                else
+                    if not touched and high >= y
+                        array.set(swingHighTouched, i, true)
+                        line.set_color(l, highTouchedColor)
+                    line.set_xy1(l, x1, y)
+                    line.set_xy2(l, bar_index, y)
+
+// === SWING LOW VERARBEITEN ===
+if array.size(swingLowLines) > 0
+    for i = 0 to array.size(swingLowLines) - 1
+        x1 = array.get(swingLowBars, i)
+        y = array.get(swingLowVals, i)
+        active = array.get(swingLowActive, i)
+        touched = array.get(swingLowTouched, i)
+        if showFullHistory or bar_index - x1 < 5000
+            l = array.get(swingLowLines, i)
+            if active
+                if close < y
+                    array.set(swingLowActive, i, false)
+                    array.set(swingLowBroken, i, true)
+                    line.set_color(l, lowFrozenColor)
+                    line.set_xy2(l, bar_index, y)
+                else
+                    if not touched and low <= y
+                        array.set(swingLowTouched, i, true)
+                        line.set_color(l, lowTouchedColor)
+                    line.set_xy1(l, x1, y)
+                    line.set_xy2(l, bar_index, y)
